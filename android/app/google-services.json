@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1014824762576",
+    "project_id": "home-services-eda1f",
+    "storage_bucket": "home-services-eda1f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1014824762576:android:8269ad9d72e8a1f995b2d5",
+        "android_client_info": {
+          "package_name": "com.example.home_services_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAA2yJFhbJJktwmwlwtwLyQnnfl6jBK3CA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

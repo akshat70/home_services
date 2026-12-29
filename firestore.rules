@@ -1,0 +1,147 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && ('admin' in request.auth.token)
+        && request.auth.token.admin == true;
+    }
+
+    function isPartner() {
+      return signedIn()
+        && ((('partner' in request.auth.token)
+            && request.auth.token.partner == true)
+          || (exists(/databases/$(database)/documents/partners/$(request.auth.uid))
+            && get(/databases/$(database)/documents/partners/$(request.auth.uid)).data.status == 'approved'));
+    }
+
+    function ownsCustomer(customerId) {
+      return signedIn() && request.auth.uid == customerId;
+    }
+
+    function hasPartnerInvite() {
+      return signedIn()
+        && ('phone_number' in request.auth.token)
+        && exists(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number))
+        && get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.status == 'invited';
+    }
+
+    match /partnerInvites/{phone} {
+      allow get: if isAdmin()
+        || (signedIn()
+          && ('phone_number' in request.auth.token)
+          && request.auth.token.phone_number == phone);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.mobile == phone
+        && request.resource.data.status == 'invited';
+      allow update: if isAdmin()
+        || (signedIn()
+          && ('phone_number' in request.auth.token)
+          && request.auth.token.phone_number == phone
+          && resource.data.status == 'invited'
+          && request.resource.data.status == 'claimed'
+          && request.resource.data.claimedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'claimedBy',
+            'claimedAt',
+            'updatedAt'
+          ]));
+      allow delete: if isAdmin();
+    }
+
+    match /partners/{partnerId} {
+      allow read: if ownsCustomer(partnerId) || isAdmin();
+      allow create: if ownsCustomer(partnerId)
+        && !exists(/databases/$(database)/documents/customers/$(partnerId))
+        && request.resource.data.id == partnerId
+        && ((request.resource.data.status == 'pending' && !hasPartnerInvite())
+          || (hasPartnerInvite()
+            && request.resource.data.status == 'approved'
+            && request.resource.data.mobile == request.auth.token.phone_number
+            && request.resource.data.contactName == get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.contactName
+            && request.resource.data.businessName == get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.businessName
+            && request.resource.data.email == get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.email
+            && request.resource.data.trade == get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.trade
+            && request.resource.data.serviceId == get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.serviceId
+            && request.resource.data.crewCapacity == get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.crewCapacity
+            && request.resource.data.serviceArea == get(/databases/$(database)/documents/partnerInvites/$(request.auth.token.phone_number)).data.serviceArea));
+      allow update: if isAdmin()
+        || (ownsCustomer(partnerId)
+          && !exists(/databases/$(database)/documents/customers/$(partnerId))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'contactName',
+            'businessName',
+            'email',
+            'trade',
+            'crewCapacity',
+            'serviceArea',
+            'updatedAt'
+          ]));
+      allow delete: if false;
+    }
+
+    match /services/{serviceId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow read: if ownsCustomer(customerId) || isAdmin();
+      allow create, update: if ownsCustomer(customerId)
+        && !exists(/databases/$(database)/documents/partners/$(customerId))
+        && !hasPartnerInvite();
+      allow delete: if false;
+
+      match /addresses/{addressId} {
+        allow read: if ownsCustomer(customerId);
+        allow create, update: if ownsCustomer(customerId);
+        allow delete: if false;
+      }
+
+      match /bookings/{bookingId} {
+        allow read: if ownsCustomer(customerId)
+          || isAdmin()
+          || (isPartner()
+            && (resource.data.status == 'Requested'
+              || resource.data.partnerId == request.auth.uid));
+        allow create: if ownsCustomer(customerId)
+          && request.resource.data.customerId == customerId;
+        allow update: if isPartner()
+          && resource.data.status == 'Requested'
+          && request.resource.data.status == 'Accepted'
+          && request.resource.data.partnerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'partnerId',
+            'partnerName',
+            'acceptedAt'
+          ]);
+        allow delete: if false;
+      }
+    }
+
+    // Required for admin collectionGroup('bookings') queries.
+    match /{path=**}/bookings/{bookingId} {
+      allow read: if isAdmin()
+        || (isPartner()
+          && (resource.data.status == 'Requested'
+            || resource.data.partnerId == request.auth.uid));
+      allow update: if isPartner()
+        && resource.data.status == 'Requested'
+        && request.resource.data.status == 'Accepted'
+        && request.resource.data.partnerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'partnerId',
+          'partnerName',
+          'acceptedAt'
+        ]);
+    }
+  }
+}
